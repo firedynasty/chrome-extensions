@@ -1,9 +1,13 @@
 (function () {
   'use strict';
 
+  // Singleton: re-injection (popup click) just re-activates the live instance.
+  if (window.__ytc) { window.__ytc.activate(); return; }
+
   const BAR_ID    = 'yt-controls-bar';
   const SPACER_ID = 'yt-controls-spacer';
-  const VER       = 18;
+  const VER       = 20;
+  let activeVid = null; // bar only lives on the video the user activated
 
   // ── helpers ──────────────────────────────────────────────────────────────
 
@@ -84,7 +88,7 @@
   }
 
   // ── timestamp pills ──────────────────────────────────────────────────────
-  // Type m:ss or h:mm:ss (colon required) + Enter to add a pill; click a pill
+  // Type m:ss, 0:00-60:00 (colon required, no hours; chain with , or ;) + Enter to add a pill; click a pill
   // to jump there. Stored per video in localStorage as a JSON array of seconds.
   let _pills = [];
   let _pillBox = null;
@@ -135,13 +139,24 @@
     });
   }
 
+  function parsePillTime(t) {
+    const m = /^(\d{1,2}):([0-5]\d)$/.exec(t);
+    if (!m || +m[1] > 60 || (+m[1] === 60 && +m[2] !== 0)) return null;
+    return +m[1] * 60 + +m[2];
+  }
+
+  // Accepts one time or a chain separated by commas and/or semicolons
+  // ("1:00, 2:30; 5:15"). All-or-nothing: if any entry is bad, none are added.
   function addPillFromText(text) {
-    const t = text.trim();
-    if (!/^\d+(?::\d+){1,2}$/.test(t)) {
-      flashStatus('Use m:ss or h:mm:ss (colon required)', '#e74c3c');
+    const parts = text.split(/[,;]/).map(x => x.trim()).filter(Boolean);
+    const secs = parts.map(parsePillTime);
+    const badIdx = secs.indexOf(null);
+    if (!parts.length || badIdx !== -1) {
+      const bad = parts.length ? ' ("' + parts[badIdx] + '")' : '';
+      flashStatus('Use m:ss, up to 60:00; separate with , or ;' + bad, '#e74c3c');
       return false;
     }
-    _pills.push(parseHMS(t));
+    secs.forEach(n => _pills.push(n));
     savePills();
     renderPills();
     return true;
@@ -499,9 +514,9 @@
     const pillInput = document.createElement('input');
     pillInput.type = 'text';
     pillInput.placeholder = '1:00';
-    pillInput.title = 'Type a time (m:ss or h:mm:ss) and press Enter to add a pill you can click to jump there';
+    pillInput.title = 'Type a time (m:ss, up to 60:00) or several separated by , or ; and press Enter to add pills you can click to jump there';
     pillInput.style.cssText = `
-      width: 62px;
+      width: 120px;
       padding: 3px 5px;
       border: 1px solid #555;
       border-radius: 5px;
@@ -564,10 +579,6 @@
     startTimeClock(timeSpan);
 
     loadPills();
-
-    chrome.storage.local.get('ytCtrlBarHidden', (data) => {
-      if (data.ytCtrlBarHidden) bar.style.display = 'none';
-    });
   }
 
   // ── spacer (below player, above title) ───────────────────────────────────
@@ -600,7 +611,8 @@
   // ── SPA navigation ────────────────────────────────────────────────────────
 
   function handleNav() {
-    if (location.pathname.startsWith('/watch')) {
+    const vid = new URLSearchParams(location.search).get('v');
+    if (location.pathname.startsWith('/watch') && vid && vid === activeVid) {
       if (document.getElementById(BAR_ID)) { loadPills(); return; }
       let attempts = 0;
       const timer = setInterval(() => {
@@ -616,24 +628,26 @@
     }
   }
 
-  // Toggle visibility from popup
+  // Messages from the service worker (toolbar icon click)
   chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     if (msg.action === 'ping') { sendResponse({ ok: true }); return true; }
-    if (msg.action !== 'toggleBar') return true;
-    const bar = document.getElementById(BAR_ID);
-    if (!bar) { sendResponse({ hidden: true }); return true; }
-    const nowHidden = bar.style.display !== 'none';
-    bar.style.display = nowHidden ? 'none' : 'flex';
-    chrome.storage.local.set({ ytCtrlBarHidden: nowHidden });
-    sendResponse({ hidden: nowHidden });
+    if (msg.action === 'activate') { activate(); sendResponse({ ok: true }); return true; }
+    if (msg.action === 'toggle') {
+      const on = !!document.getElementById(BAR_ID);
+      if (on) { activeVid = null; removeBar(); } else { activate(); }
+      sendResponse({ on: !on });
+      return true;
+    }
     return true;
   });
 
-  document.addEventListener('yt-navigate-finish', handleNav);
-
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', handleNav);
-  } else {
+  function activate() {
+    activeVid = new URLSearchParams(location.search).get('v');
     handleNav();
   }
+  window.__ytc = { activate };
+
+  document.addEventListener('yt-navigate-finish', handleNav);
+
+  activate();
 })();

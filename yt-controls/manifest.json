@@ -1,25 +1,24 @@
 {
   "manifest_version": 3,
   "name": "YT Controls",
-  "version": "1.1",
-  "description": "Adds a control bar above the YouTube player with skip buttons (+10s, etc.).",
-  "permissions": ["activeTab", "scripting", "storage"],
+  "version": "1.3",
+  "description": "Click the toolbar icon on a YouTube video to add a control bar above that video's player (skip buttons, etc.).",
+  "permissions": [
+    "activeTab",
+    "scripting"
+  ],
   "action": {
-    "default_popup": "popup.html",
     "default_icon": {
       "48": "icon48.png",
       "128": "icon128.png"
-    }
+    },
+    "default_title": "Toggle YT Controls bar"
   },
   "icons": {
     "48": "icon48.png",
     "128": "icon128.png"
   },
-  "content_scripts": [
-    {
-      "matches": ["https://www.youtube.com/*"],
-      "js": ["content.js"],
-      "run_at": "document_idle"
-    }
-  ]
+  "background": {
+    "service_worker": "background.js"
+  }
 }

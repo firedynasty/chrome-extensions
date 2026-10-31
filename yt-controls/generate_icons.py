@@ -4,9 +4,9 @@ def create_icon(size, filename):
     img = Image.new('RGBA', (size, size), (0, 0, 0, 0))
     draw = ImageDraw.Draw(img)
 
-    # Dark-blue rounded square background
-    top = (30, 100, 200)
-    bot = (13, 60, 140)
+    # Red rounded square background
+    top = (225, 45, 45)
+    bot = (150, 15, 15)
     for y in range(size):
         t = y / size
         c = tuple(int(top[i] + (bot[i] - top[i]) * t) for i in range(3)) + (255,)

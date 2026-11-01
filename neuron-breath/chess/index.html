@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pocket Chess Puzzle</title>
+<style>
+  :root { --light:#f0d9b5; --dark:#b58863; --bg:#262421; --panel:#33302c; --text:#eee; --muted:#aaa; --accent:#7fa650; --bad:#d9534f; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font-family:system-ui,sans-serif; }
+  .wrap { max-width:520px; margin:0 auto; padding:16px; }
+  .side { min-width:0; }
+  /* wide frame (the Neuron Breath overlay): board on the left sized to the frame height, controls beside it */
+  @media (min-width:720px) {
+    .wrap { max-width:900px; display:grid; grid-template-columns:minmax(0,1fr) 280px; gap:20px; align-items:start; padding:16px 20px; }
+    #board { width:min(100%, calc(100vh - 38px)); margin:0 auto; }
+  }
+  h1 { font-size:20px; margin:0 0 2px; }
+  .meta { color:var(--muted); font-size:14px; margin-bottom:10px; display:flex; justify-content:space-between; }
+  #prompt { font-size:18px; font-weight:600; margin-bottom:10px; min-height:26px; }
+  #board { display:grid; grid-template-columns:repeat(8,minmax(0,1fr)); grid-template-rows:repeat(8,minmax(0,1fr)); aspect-ratio:1; width:100%; border:3px solid #111; user-select:none; touch-action:manipulation; }
+  .sq { min-width:0; min-height:0; position:relative; display:flex; align-items:center; justify-content:center; font-size:min(8.5vw,48px); line-height:1; cursor:pointer; overflow:hidden; }
+  .sq.l { background:var(--light); } .sq.d { background:var(--dark); }
+  .sq.sel::after, .sq.last::after { content:""; position:absolute; inset:0; background:rgba(255,235,59,.5); }
+  .sq.ok::after { content:""; position:absolute; inset:0; background:rgba(127,166,80,.7); }
+  .sq.bad::after { content:""; position:absolute; inset:0; background:rgba(217,83,79,.7); }
+  .sq img { position:absolute; inset:0; z-index:1; width:100%; height:100%; object-fit:contain; pointer-events:none; }
+  #msg { margin-top:12px; min-height:24px; font-size:16px; }
+  #msg.good { color:var(--accent); } #msg.err { color:var(--bad); }
+  .row { display:flex; gap:8px; margin-top:10px; }
+  button { flex:1; background:var(--panel); color:var(--text); border:1px solid #555; border-radius:6px; padding:10px; font-size:16px; cursor:pointer; }
+  button:hover { background:#444; } button.go { background:var(--accent); border-color:var(--accent); color:#111; font-weight:700; }
+  .dots { display:flex; gap:4px; margin-top:12px; flex-wrap:wrap; }
+  .dot { width:10px; height:10px; border-radius:50%; background:#555; } .dot.done { background:var(--accent); } .dot.cur { outline:2px solid #fff; }
+  a { color:var(--muted); font-size:13px; }
+  p.credit { margin:12px 0 0; }
+  @media (max-width:719px) { .wrap { display:flex; flex-direction:column-reverse; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div id="board"></div>
+  <div class="side">
+    <h1>Pocket Chess Puzzle</h1>
+    <div class="meta"><span id="info"></span><span id="score"></span></div>
+    <div id="prompt"></div>
+    <div id="msg"></div>
+    <div class="row">
+      <button id="hint">Hint</button>
+      <button id="skip">Skip</button>
+      <button id="next" class="go" style="display:none">Next &#9654;</button>
+    </div>
+    <div class="dots" id="dots"></div>
+    <p class="credit">Puzzles from the <a href="https://database.lichess.org/#puzzles" target="_blank" rel="noopener">Lichess puzzle database</a> (CC0)</p>
+  </div>
+</div>
+<script src="chess.min.js"></script>
+<script src="puzzles.js"></script>
+<script src="puzzle.js"></script>
+</body>
+</html>

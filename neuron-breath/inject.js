@@ -3,7 +3,7 @@
 
   // Version-stamped singleton: a click on an up-to-date copy toggles it off;
   // a stale copy from an older version is torn down and replaced.
-  const VERSION = 6;
+  const VERSION = 8;
   const HOST_ID = '__nbr-host';
 
   const prev = window.__nbr;
@@ -38,26 +38,33 @@
   const BTN = 'padding:7px 14px; border-radius:8px; border:1px solid rgba(255,255,255,.35);' +
     'background:rgba(255,255,255,.12); color:inherit; font:600 13px system-ui, sans-serif; cursor:pointer;';
 
-  const top = el('div', 'flex:none; display:flex; align-items:center; gap:8px; padding:10px 14px;');
+  const top = el('div', 'flex:none; display:flex; flex-wrap:wrap; align-items:center; gap:8px; padding:10px 14px;');
   const tabDots = el('button', BTN, 'Dots');
   const tabBreath = el('button', BTN, 'Breathe');
   const tabCross = el('button', BTN, 'Crossword');
+  const tabChess = el('button', BTN, 'Chess');
+  const tabSudoku = el('button', BTN, 'Sudoku');
   const closeBtn = el('button', BTN + 'margin-left:auto;', 'Close');
-  top.append(tabDots, tabBreath, tabCross, closeBtn);
+  top.append(tabDots, tabBreath, tabCross, tabChess, tabSudoku, closeBtn);
 
   const stage = el('div', 'position:relative; flex:1 1 0; min-height:0;');
   const canvas = el('canvas', 'position:absolute; inset:0; width:100%; height:100%; display:block;');
   stage.appendChild(canvas);
 
-  // crossword: the extension's own page in an iframe, created on first visit. It runs on the
-  // extension origin, so its saved puzzles and themes are shared across every site.
-  let cross = null;
-  function ensureCross() {
-    if (cross) return;
-    cross = el('iframe', 'position:absolute; inset:0; width:100%; height:100%; border:0; display:none; background:#11181f;');
-    cross.src = chrome.runtime.getURL('crossword/index.html');
-    cross.title = 'Pocket Crossword';
-    stage.appendChild(cross);
+  // crossword / chess puzzle / sudoku: the extension's own pages in iframes, each created on first
+  // visit. They run on the extension origin, so saved progress is shared across every site.
+  const FRAMES = {
+    cross:  { tab: tabCross,  src: 'crossword/index.html', title: 'Pocket Crossword',    bg: '#11181f' },
+    chess:  { tab: tabChess,  src: 'chess/index.html',     title: 'Pocket Chess Puzzle', bg: '#262421' },
+    sudoku: { tab: tabSudoku, src: 'sudoku/index.html',    title: 'Pocket Sudoku',       bg: window.matchMedia('(prefers-color-scheme: dark)').matches ? '#12151f' : '#eceef5' },
+  };
+  function ensureFrame(m) {
+    const f = FRAMES[m];
+    if (f.node) return;
+    f.node = el('iframe', 'position:absolute; inset:0; width:100%; height:100%; border:0; display:none; background:' + f.bg + ';');
+    f.node.src = chrome.runtime.getURL(f.src);
+    f.node.title = f.title;
+    stage.appendChild(f.node);
   }
 
   // bottom bar, dots mode: your estimate -> Check -> true count
@@ -168,11 +175,12 @@
     const light = m === 'breath';
     bar.style.display = m === 'dots' ? 'flex' : 'none';
     breathInfo.style.display = m === 'breath' ? 'block' : 'none';
-    notesWrap.style.display = m === 'cross' ? 'none' : '';
-    canvas.style.display = m === 'cross' ? 'none' : 'block';
-    if (m !== 'cross') resize(); // the canvas measures 0 while hidden, so re-fit it when it comes back
-    if (m === 'cross') ensureCross();
-    if (cross) cross.style.display = m === 'cross' ? 'block' : 'none';
+    const framed = !!FRAMES[m];
+    notesWrap.style.display = framed ? 'none' : ''; // the notes box is hidden on the framed tabs to give them room
+    canvas.style.display = framed ? 'none' : 'block';
+    if (!framed) resize(); // the canvas measures 0 while hidden, so re-fit it when it comes back
+    if (framed) ensureFrame(m);
+    Object.keys(FRAMES).forEach((k) => { if (FRAMES[k].node) FRAMES[k].node.style.display = k === m ? 'block' : 'none'; });
     panel.style.background = light ? '#e9e6fb' : '#0b2a36';
     notes.style.background = light ? 'rgba(255,255,255,.7)' : 'rgba(0,0,0,.35)';
     notes.style.color = light ? '#3b3a5c' : '#fff';
@@ -184,7 +192,7 @@
     const tone = 'color:' + fg + ';border-color:' + bd + ';';
     tabDots.style.cssText = BTN + tone + (m === 'dots' ? act : '');
     tabBreath.style.cssText = BTN + tone + (m === 'breath' ? act : '');
-    tabCross.style.cssText = BTN + tone + (m === 'cross' ? act : '');
+    Object.keys(FRAMES).forEach((k) => { FRAMES[k].tab.style.cssText = BTN + tone + (m === k ? act : ''); });
     closeBtn.style.cssText = BTN + 'margin-left:auto;' + tone;
     if (m === 'breath') breathStart = performance.now();
     else if (m === 'dots') { dotsStart = performance.now(); dotsClock.textContent = '0:00'; }
@@ -248,7 +256,8 @@
     g.fillStyle = bg;
     g.fillRect(0, 0, W, H);
 
-    const el_s = (now - breathStart) / 1000;
+    // rAF timestamps can precede the performance.now() taken in setMode, so clamp at 0
+    const el_s = Math.max(0, now - breathStart) / 1000;
     const cyc = el_s % CYCLE_S;
     const idx = Math.floor(cyc / PHASE_S);
     const ph = PHASES[idx];
@@ -326,14 +335,14 @@
   function frame(now) {
     raf = requestAnimationFrame(frame);
     g.setTransform(DPR, 0, 0, DPR, 0, 0);
-    if (mode === 'dots') { drawDots(now / 1000); dotsClock.textContent = fmtClock((now - dotsStart) / 1000); }
+    if (mode === 'dots') { drawDots(now / 1000); dotsClock.textContent = fmtClock(Math.max(0, now - dotsStart) / 1000); }
     else if (mode === 'breath') drawBreath(now);
   }
 
   // ---- wiring -----------------------------------------------------------
   tabDots.addEventListener('click', () => setMode('dots'));
   tabBreath.addEventListener('click', () => setMode('breath'));
-  tabCross.addEventListener('click', () => setMode('cross'));
+  Object.keys(FRAMES).forEach((k) => FRAMES[k].tab.addEventListener('click', () => setMode(k)));
   newBtn.addEventListener('click', makeNetwork);
 
   function check() {
@@ -353,8 +362,10 @@
   backdrop.addEventListener('click', close);
   function onEsc(e) { if (e.key === 'Escape') close(); }
   window.addEventListener('keydown', onEsc, true);
-  // Esc pressed while the crossword iframe has focus is relayed here
-  function onMsg(e) { if (cross && e.source === cross.contentWindow && e.data && e.data.nbr === 'close') close(); }
+  // Esc pressed while a framed page (crossword / chess / sudoku) has focus is relayed here
+  function onMsg(e) {
+    if (e.data && e.data.nbr === 'close' && Object.keys(FRAMES).some((k) => FRAMES[k].node && e.source === FRAMES[k].node.contentWindow)) close();
+  }
   window.addEventListener('message', onMsg);
 
   makeNetwork();

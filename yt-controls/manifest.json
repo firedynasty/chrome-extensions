@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "YT Controls",
-  "version": "1.3",
-  "description": "Click the toolbar icon on a YouTube video to add a control bar above that video's player (skip buttons, etc.).",
+  "version": "1.4",
+  "description": "Toggle a YouTube control bar with skip, volume, loop timers, and a 50/50 video and transcript layout.",
   "permissions": [
     "activeTab",
     "scripting"

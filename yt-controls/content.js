@@ -6,7 +6,7 @@
 
   const BAR_ID    = 'yt-controls-bar';
   const SPACER_ID = 'yt-controls-spacer';
-  const VER       = 20;
+  const VER       = 21;
   let activeVid = null; // bar only lives on the video the user activated
 
   // ── helpers ──────────────────────────────────────────────────────────────
@@ -272,6 +272,191 @@
     runT4Loop(t4Btn, t4TsInput, t4Generation);
   }
 
+  // Keep YouTube's own transcript, search, timestamps, and playback sync.
+  const SPLIT_STYLE_ID = 'yt-controls-transcript-style';
+  const TRANSCRIPT_PANEL = 'ytd-engagement-panel-section-list-renderer';
+  let _transcriptBtn = null;
+  let _transcriptWatch = null;
+  let _transcriptPanel = null;
+  let _transcriptObserver = null;
+  let _transcriptOpenTimer = null;
+  let _transcriptFrame = null;
+  let _transcriptBarHome = null;
+  let _transcriptRestoreTheater = false;
+
+  function expandedTranscript(watch) {
+    return [...watch.querySelectorAll(TRANSCRIPT_PANEL)].find(panel =>
+      panel.getAttribute('visibility') === 'ENGAGEMENT_PANEL_VISIBILITY_EXPANDED' &&
+      (['engagement-panel-searchable-transcript', 'PAmodern_transcript_view'].includes(panel.getAttribute('target-id')) ||
+        panel.querySelector('ytd-transcript-renderer, [data-target-id="PAmodern_transcript_view"]'))
+    );
+  }
+
+  function updateTranscriptButton() {
+    if (!_transcriptBtn) return;
+    _transcriptBtn.setAttribute('aria-pressed', String(!!_transcriptWatch));
+    _transcriptBtn.style.background = _transcriptWatch ? '#1565c0' : '#37474f';
+    _transcriptBtn.title = _transcriptWatch
+      ? 'Restore the normal YouTube layout'
+      : 'Open the transcript beside the video, each using half the page';
+  }
+
+  function stopTranscriptSplit(restoreTheater = true) {
+    const watch = _transcriptWatch;
+    const theater = _transcriptRestoreTheater;
+    _transcriptWatch = null;
+    _transcriptRestoreTheater = false;
+    _transcriptObserver?.disconnect();
+    _transcriptObserver = null;
+    clearTimeout(_transcriptOpenTimer);
+    _transcriptOpenTimer = null;
+    if (_transcriptFrame !== null) cancelAnimationFrame(_transcriptFrame);
+    _transcriptFrame = null;
+    watch?.removeAttribute('data-ytc-transcript-split');
+    _transcriptPanel?.removeAttribute('data-ytc-transcript-panel');
+    _transcriptPanel = null;
+    document.getElementById(SPLIT_STYLE_ID)?.remove();
+    const bar = document.getElementById(BAR_ID);
+    if (_transcriptBarHome?.isConnected && bar) _transcriptBarHome.replaceWith(bar);
+    else _transcriptBarHome?.remove();
+    _transcriptBarHome = null;
+    updateTranscriptButton();
+    if (restoreTheater && theater && watch?.isConnected &&
+        watch.getAttribute('video-id') === activeVid && !watch.hasAttribute('theater') &&
+        !document.fullscreenElement) watch.querySelector('.ytp-size-button')?.click();
+    if (watch) window.dispatchEvent(new Event('resize'));
+  }
+
+  function syncTranscriptSplit() {
+    const watch = _transcriptWatch;
+    if (!watch) return;
+    if (!watch.isConnected || innerWidth < 900 || document.fullscreenElement ||
+        watch.hasAttribute('theater') || watch.hasAttribute('fullscreen')) {
+      stopTranscriptSplit(false);
+      return;
+    }
+    const panel = expandedTranscript(watch);
+    if (!panel) {
+      // Opening is asynchronous. Once open, closing it also restores the layout.
+      if (_transcriptPanel) stopTranscriptSplit();
+      return;
+    }
+    if (_transcriptPanel === panel) return;
+    _transcriptPanel?.removeAttribute('data-ytc-transcript-panel');
+    _transcriptPanel = panel;
+    clearTimeout(_transcriptOpenTimer);
+    _transcriptOpenTimer = null;
+    panel.setAttribute('data-ytc-transcript-panel', '');
+    watch.setAttribute('data-ytc-transcript-split', '');
+
+    // The bar normally sits inside the player. Give it its own full-width row
+    // so wrapping the controls cannot push the video outside its container.
+    if (!_transcriptBarHome) {
+      const bar = document.getElementById(BAR_ID);
+      const columns = watch.querySelector('#columns');
+      if (bar && columns) {
+        _transcriptBarHome = document.createComment('YT Controls bar position');
+        bar.before(_transcriptBarHome);
+        columns.before(bar);
+      }
+    }
+    window.dispatchEvent(new Event('resize'));
+    flashStatus('Video / transcript 50:50', '#64b5f6');
+  }
+
+  function queueTranscriptSync() {
+    if (!_transcriptWatch || _transcriptFrame !== null) return;
+    _transcriptFrame = requestAnimationFrame(() => {
+      _transcriptFrame = null;
+      syncTranscriptSplit();
+    });
+  }
+
+  function toggleTranscriptSplit() {
+    if (_transcriptWatch) { stopTranscriptSplit(); return; }
+    const watch = document.querySelector('ytd-watch-flexy');
+    if (!watch) return;
+    if (innerWidth < 900) { flashStatus('Widen the window for a 50:50 split', '#e74c3c'); return; }
+    if (document.fullscreenElement || watch.hasAttribute('fullscreen')) {
+      flashStatus('Exit full screen for a transcript split', '#e74c3c');
+      return;
+    }
+    const panel = expandedTranscript(watch);
+    const openButton = watch.querySelector('ytd-video-description-transcript-section-renderer button') ||
+      watch.querySelector('button[aria-label="Show transcript"]');
+    if (!panel && !openButton) {
+      flashStatus('No transcript available for this video', '#e74c3c');
+      return;
+    }
+    _transcriptWatch = watch;
+    _transcriptRestoreTheater = watch.hasAttribute('theater');
+    if (_transcriptRestoreTheater) watch.querySelector('.ytp-size-button')?.click();
+    const style = document.createElement('style');
+    style.id = SPLIT_STYLE_ID;
+    style.textContent = `
+      @media (min-width: 900px) {
+        ytd-watch-flexy[data-ytc-transcript-split] #columns {
+          display: grid !important;
+          grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) !important;
+          align-items: start !important;
+          gap: 16px !important;
+          box-sizing: border-box !important;
+          width: 100% !important;
+          min-width: 0 !important;
+          max-width: none !important;
+          margin: 0 !important;
+          padding: 12px 16px !important;
+        }
+        ytd-watch-flexy[data-ytc-transcript-split] #primary,
+        ytd-watch-flexy[data-ytc-transcript-split] #secondary {
+          box-sizing: border-box !important;
+          width: 100% !important;
+          min-width: 0 !important;
+          max-width: none !important;
+          margin: 0 !important;
+          padding: 0 !important;
+        }
+        ytd-watch-flexy[data-ytc-transcript-split] #player-container-outer {
+          width: 100% !important;
+          min-width: 0 !important;
+          max-width: none !important;
+        }
+        ytd-watch-flexy[data-ytc-transcript-split] [data-ytc-transcript-panel] {
+          box-sizing: border-box !important;
+          width: 100% !important;
+          min-width: 0 !important;
+          max-width: none !important;
+          height: calc(100vh - 150px) !important;
+          max-height: calc(100vh - 150px) !important;
+          margin: 0 0 16px !important;
+        }
+        ytd-watch-flexy[data-ytc-transcript-split] [data-ytc-transcript-panel] > #content {
+          min-height: 0 !important;
+          overflow: auto !important;
+        }
+      }
+    `;
+    document.head.appendChild(style);
+    _transcriptObserver = new MutationObserver(queueTranscriptSync);
+    _transcriptObserver.observe(watch, {
+      childList: true, subtree: true, attributes: true,
+      attributeFilter: ['visibility', 'hidden', 'data-target-id', 'theater', 'fullscreen'],
+    });
+    updateTranscriptButton();
+    if (!panel) {
+      _transcriptOpenTimer = setTimeout(() => {
+        stopTranscriptSplit();
+        flashStatus('Transcript did not open; open it in YouTube and try again', '#e74c3c');
+      }, 8000);
+      flashStatus('Opening transcript…', '#64b5f6');
+      openButton.click();
+    }
+    queueTranscriptSync();
+  }
+
+  window.addEventListener('resize', queueTranscriptSync);
+  document.addEventListener('fullscreenchange', queueTranscriptSync);
+
   // ── bar ──────────────────────────────────────────────────────────────────
 
   let _flashStatusFn = null;
@@ -383,6 +568,12 @@
       speedBtn.title = speedSlow ? 'Switch to 1x speed' : 'Switch to 0.5x speed';
       flashStatus(speedSlow ? 'Speed 0.5x' : 'Speed 1x', '#64b5f6');
     });
+
+    const transcriptBtn = btn('Transcript 50/50', '#37474f', '#fff');
+    transcriptBtn.id = 'yt-controls-transcript-toggle';
+    _transcriptBtn = transcriptBtn;
+    updateTranscriptButton();
+    transcriptBtn.addEventListener('click', toggleTranscriptSplit);
 
     // ── 3m timer: loop-back timestamp input + button ──────────────────────
     const t4TsInput = document.createElement('input');
@@ -572,7 +763,7 @@
     `;
     _activeLine = activeLine;
 
-    bar.append(customInput, customGo, timeSpan, volDownBtn, volUpBtn, speedBtn, birdsBtn, birdsSlider, pillInput, pillBox, pillClear, t4TsInput, t4LenInput, t4CountX, t4CountInput, t4Btn, statusSpan, activeLine);
+    bar.append(customInput, customGo, timeSpan, volDownBtn, volUpBtn, speedBtn, transcriptBtn, birdsBtn, birdsSlider, pillInput, pillBox, pillClear, t4TsInput, t4LenInput, t4CountX, t4CountInput, t4Btn, statusSpan, activeLine);
 
     player.parentElement.insertBefore(bar, player);
     injectSpacer();
@@ -594,6 +785,8 @@
   }
 
   function removeBar() {
+    stopTranscriptSplit();
+    _transcriptBtn = null;
     stopTimeClock();
     _flashStatusFn = null;
     _pillBox = null;

@@ -1,0 +1,24 @@
+{
+  "manifest_version": 3,
+  "name": "Dropbox Loop Controls",
+  "version": "1.0",
+  "description": "A-B loop, speed, and seek controls for videos previewed in the Dropbox web app (quickview).",
+  "permissions": [
+    "activeTab",
+    "scripting"
+  ],
+  "action": {
+    "default_icon": {
+      "48": "icon48.png",
+      "128": "icon128.png"
+    },
+    "default_title": "Toggle Dropbox Loop Controls bar"
+  },
+  "icons": {
+    "48": "icon48.png",
+    "128": "icon128.png"
+  },
+  "background": {
+    "service_worker": "background.js"
+  }
+}

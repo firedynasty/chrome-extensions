@@ -1,0 +1,11 @@
+# Which helper function scrapes which site.
+# Format:  "url pattern" : "use helper function name()"
+# * matches anything; matched against the full URL, case-insensitive; first match wins.
+# No match -> article(). Helpers live in inject.js: x(), wsj(), youtube(), devto(), article().
+# Tip: "*x.com*" would also match netflix.com / box.com, so anchor it with ://
+
+"*://x.com/*" : "use helper function x()"
+"*://twitter.com/*" : "use helper function x()"
+"*wsj*" : "use helper function wsj()"
+"*youtube.*" : "use helper function youtube()"
+"*://dev.to/*" : "use helper function devto()"

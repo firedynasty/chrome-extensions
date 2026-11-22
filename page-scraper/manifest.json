@@ -1,0 +1,30 @@
+{
+  "manifest_version": 3,
+  "name": "Page Scraper",
+  "version": "1.0",
+  "description": "Scrape the current page (X/Twitter threads, articles, any page) to text with one keystroke. Opens a copy panel.",
+  "permissions": ["activeTab", "scripting"],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_icon": {
+      "48": "icon48.png",
+      "128": "icon128.png"
+    },
+    "default_title": "Scrape this page"
+  },
+  "commands": {
+    "scrape-page": {
+      "suggested_key": {
+        "default": "Alt+Shift+S",
+        "mac": "Alt+Shift+S"
+      },
+      "description": "Scrape the current page"
+    }
+  },
+  "icons": {
+    "48": "icon48.png",
+    "128": "icon128.png"
+  }
+}

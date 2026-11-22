@@ -1,0 +1,30 @@
+{
+  "manifest_version": 3,
+  "name": "Page Reader",
+  "version": "1.0",
+  "description": "Read and listen to any webpage with interactive text-to-speech, sentence jumping, font size controls, and position memory.",
+  "permissions": ["activeTab", "scripting", "contextMenus", "storage"],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_icon": {
+      "48": "icon48.png",
+      "128": "icon128.png"
+    },
+    "default_title": "Read this page"
+  },
+  "commands": {
+    "scrape-page": {
+      "suggested_key": {
+        "default": "Alt+Shift+S",
+        "mac": "Alt+Shift+S"
+      },
+      "description": "Scrape and read the current page"
+    }
+  },
+  "icons": {
+    "48": "icon48.png",
+    "128": "icon128.png"
+  }
+}

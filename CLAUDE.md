@@ -36,6 +36,12 @@ Source-agnostic note-taking from any pasted transcript (Coursera, lectures, talk
 ### gradient (Gradient Line)
 A thin moving spectrum line fixed to the top of any page. Toolbar-icon toggle via `action.onClicked` service worker, no popup; click again to remove. Animated with the Web Animations API (CSP-safe, static under reduced-motion). Standalone replacement for the activity line inside yt-controls. Version-stamped singleton (`window.__grd`).
 
+### page-scraper
+One-keystroke page scraper. `Alt+Shift+S` (a `commands` shortcut, plus toolbar icon) injects `inject.js` via an `action.onClicked`/`commands.onCommand` service worker; no popup. Helper chosen per URL via `distinguish.txt` (`"*wsj*" : "use helper function wsj()"`, glob on full URL, first match wins, default `article()`; read by the service worker and passed in as `window.__scrRules`). Helpers in `inject.js`: `x()` (X/Twitter threads: scrolls, labels main tweet / thread replies / comments), `wsj()` (`p[data-type="paragraph"]` articles), `youtube()` (open transcript panel -> `[H:MM:SS]` blocks), `devto()` (dev.to API markdown + frontmatter, as in `scraper/`), `article()` (generic). Result opens in an overlay with auto-copy + Copy button; same shortcut or Esc closes. Adapted from the Twitter-thread and article-with-headers bookmarklets. Version-stamped singleton (`window.__scr`).
+
+### number-generator (Random Number Generator)
+Toolbar-icon toggle (`action.onClicked` service worker, no popup) opens a Shadow DOM modal that generates random digit strings (default 10 digits, 1-30). Uses `crypto.getRandomValues` with rejection sampling (bytes >= 250 discarded, no modulo bias); numbers stay strings so leading zeros are allowed. Session dedupe via an in-memory `Set` with a 1000-retry cap ("pool exhausted"). Auto-copies each result; last-20 history (click to copy) and Clear; Space/Enter generates, Esc closes. History is memory-only (no storage permission). Version-stamped singleton (`window.__rng`).
+
 ## Conventions
 
 - All extensions use Manifest V3 with minimal permissions (`activeTab` + `scripting`)

@@ -1,0 +1,21 @@
+{
+  "manifest_version": 3,
+  "name": "Random Number Generator",
+  "version": "1.0",
+  "description": "Floating modal with a cryptographically secure random number generator, deduplication, and history. Toggle on/off via the toolbar icon.",
+  "permissions": ["activeTab", "scripting"],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_icon": {
+      "48": "icon48.png",
+      "128": "icon128.png"
+    },
+    "default_title": "Toggle Random Number Generator"
+  },
+  "icons": {
+    "48": "icon48.png",
+    "128": "icon128.png"
+  }
+}

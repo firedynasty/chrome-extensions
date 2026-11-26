@@ -6,7 +6,7 @@ def create_icon(size, filename):
     draw = ImageDraw.Draw(img)
 
     # Dark rounded-square background
-    top, bot = (29, 155, 240), (14, 90, 160)
+    top, bot = (140, 140, 140), (80, 80, 80)
     for y in range(size):
         f = y / size
         draw.line([(0, y), (size, y)],

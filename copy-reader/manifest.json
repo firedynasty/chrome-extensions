@@ -1,0 +1,13 @@
+{
+  "manifest_version": 3,
+  "name": "Copy Reader",
+  "version": "1.2",
+  "description": "Highlight text, copy it, and read or listen to it in a clean reader.",
+  "permissions": ["activeTab", "scripting", "storage"],
+  "background": { "service_worker": "background.js" },
+  "action": {
+    "default_icon": { "48": "icon48.png", "128": "icon128.png" },
+    "default_title": "Copy Reader: open reader"
+  },
+  "icons": { "48": "icon48.png", "128": "icon128.png" }
+}

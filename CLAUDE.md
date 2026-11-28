@@ -42,6 +42,12 @@ One-keystroke page scraper. `Alt+Shift+S` (a `commands` shortcut, plus toolbar i
 ### number-generator (Random Number Generator)
 Toolbar-icon toggle (`action.onClicked` service worker, no popup) opens a Shadow DOM modal that generates random digit strings (default 10 digits, 1-30). Uses `crypto.getRandomValues` with rejection sampling (bytes >= 250 discarded, no modulo bias); numbers stay strings so leading zeros are allowed. Session dedupe via an in-memory `Set` with a 1000-retry cap ("pool exhausted"). Auto-copies each result; last-20 history (click to copy) and Clear; Space/Enter generates, Esc closes. History is memory-only (no storage permission). Version-stamped singleton (`window.__rng`).
 
+### copy-reader
+Simpler sibling of page-reader: no scraping, just the copied text. Toolbar icon (`action.onClicked` service worker, no popup) arms a per-tab `copy` listener and opens the reader (selection, else last-read text; never toggles off); highlight + Cmd+C opens a Shadow DOM reader (click-a-sentence TTS, Space play/pause, speed, font size saved in `chrome.storage.local`, Esc closes). Reading auto-starts 500ms after opening. The copy is not intercepted. Version-stamped singleton (`window.__crd`).
+
+### copy-reader-clipboard
+Clipboard sibling of copy-reader: the toolbar icon reads the current clipboard (`navigator.clipboard.readText`, `execCommand('paste')` fallback, `clipboardRead` permission) into the same reader and auto-starts after 500ms. No copy listener. Version-stamped singleton (`window.__crc`).
+
 ## Conventions
 
 - All extensions use Manifest V3 with minimal permissions (`activeTab` + `scripting`)

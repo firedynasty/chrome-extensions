@@ -1,0 +1,13 @@
+{
+  "manifest_version": 3,
+  "name": "Copy Reader Clipboard",
+  "version": "1.0",
+  "description": "Read or listen to the text on your clipboard.",
+  "permissions": ["activeTab", "scripting", "storage", "clipboardRead"],
+  "background": { "service_worker": "background.js" },
+  "action": {
+    "default_icon": { "48": "icon48.png", "128": "icon128.png" },
+    "default_title": "Read my clipboard"
+  },
+  "icons": { "48": "icon48.png", "128": "icon128.png" }
+}

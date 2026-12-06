@@ -48,6 +48,12 @@ Simpler sibling of page-reader: no scraping, just the copied text. Toolbar icon 
 ### copy-reader-clipboard
 Clipboard sibling of copy-reader: the toolbar icon reads the current clipboard (`navigator.clipboard.readText`, `execCommand('paste')` fallback, `clipboardRead` permission) into the same reader and auto-starts after 500ms. No copy listener. Version-stamped singleton (`window.__crc`).
 
+### sheets-copy
+Toolbar-icon click (`action.onClicked` service worker, no popup) copies the current Google Sheets tab to the clipboard. Fetches the tab's CSV export (Sheets renders on canvas, so no DOM scraping), writes TSV + HTML table via a `copy` event in the page. Exception to the minimal-permissions convention: host permissions for `docs.google.com/spreadsheets` and `*.googleusercontent.com` (export redirect), plus `clipboardWrite`.
+
+### sheets-copy-to-comma-delimited
+Duplicate of sheets-copy that copies comma-separated plain text (CSV quoting, no HTML table). Icon has a "," badge at top right.
+
 ## Conventions
 
 - All extensions use Manifest V3 with minimal permissions (`activeTab` + `scripting`)

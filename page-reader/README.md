@@ -31,8 +31,8 @@ Adapted from two bookmarklets: the X/Twitter thread scraper and the article-with
 - **Read from Selection on Webpage**:
   - Highlight any text on the webpage, right-click, and choose **"Read page from here in Page Reader"**; the modal opens and immediately reads from that point
 - **YouTube video jump & top-nav controls** (no read-aloud on youtube.com):
-  - Clicking or right-clicking a transcript sentence, pressing the footer **Play**/**Space**, or using **"Read page from here"** on selected transcript text closes the reader and plays the video from that timestamp
-  - The top navbar shows the live video playback time (`m:ss` / `h:mm:ss`) and a **▶ Play / ⏸ Pause** button to play or pause the video without closing the modal
+  - Clicking or right-clicking a transcript sentence, pressing the footer **Play**/**Space**, or using **"Read page from here"** on selected transcript text jumps and plays the video from that timestamp while keeping the reader modal open
+  - The top navbar shows the live video playback time (`m:ss` / `h:mm:ss`), a **Go** button to scroll and highlight the transcript at the current playback time, and a **▶ Play / ⏸ Pause** button to play or pause the video without closing the modal
   - Opening the reader highlights and centers the transcript line for the video's current time
 - **Position Memory**:
   - Remembers where you left off per URL; reopening the modal automatically cues up to your last-read sentence

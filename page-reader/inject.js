@@ -573,11 +573,15 @@
       user-select: none;
     }
 
+    .video-go-btn,
     .video-play-btn {
       font-size: 12px;
       font-weight: 600;
       padding: 4px 9px;
       border-radius: 6px;
+    }
+
+    .video-play-btn {
       margin-right: 4px;
     }
 
@@ -644,12 +648,22 @@
   headerActions.className = 'header-actions';
 
   let videoTimeEl = null;
+  let videoGoBtn = null;
   let videoPlayBtn = null;
   if (isYouTube) {
     videoTimeEl = document.createElement('span');
     videoTimeEl.className = 'video-time';
     videoTimeEl.textContent = '--:--';
     videoTimeEl.title = 'Video playback time';
+
+    videoGoBtn = document.createElement('button');
+    videoGoBtn.className = 'btn video-go-btn';
+    videoGoBtn.setAttribute('aria-label', 'Scroll to playback time');
+    videoGoBtn.title = 'Scroll transcript to current video playback time';
+    videoGoBtn.textContent = 'Go';
+    videoGoBtn.disabled = true;
+    videoGoBtn.addEventListener('mousedown', (e) => e.preventDefault());
+    videoGoBtn.addEventListener('click', scrollToPlayback);
 
     videoPlayBtn = document.createElement('button');
     videoPlayBtn.className = 'btn video-play-btn';
@@ -671,7 +685,7 @@
       }
     });
 
-    headerActions.append(videoTimeEl, videoPlayBtn);
+    headerActions.append(videoTimeEl, videoGoBtn, videoPlayBtn);
   }
 
   const fontDecBtn = document.createElement('button');
@@ -840,12 +854,12 @@
     progressInfo.textContent = `${wordStr} · Sentence ${currentNum} of ${allSentences.length}`;
   }
 
-  function highlightSentence(index) {
+  function highlightSentence(index, block = 'nearest', behavior = 'smooth') {
     shadow.querySelectorAll('.sentence.active').forEach((el) => el.classList.remove('active'));
     const item = allSentences[index];
     if (item && item.el) {
       item.el.classList.add('active');
-      item.el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      item.el.scrollIntoView({ behavior, block });
     }
   }
 
@@ -952,6 +966,10 @@
         });
       }
     }
+    const hasTimestamps = allSentences.some((s) => s.start != null);
+    if (videoGoBtn) {
+      videoGoBtn.disabled = !v || !hasTimestamps;
+    }
     if (!v) {
       videoTimeEl.textContent = '--:--';
       videoTimeEl.title = 'No video found';
@@ -974,6 +992,32 @@
     videoPlayBtn.classList.toggle('playing', playing);
   }
 
+  function scrollToPlayback() {
+    const video = getVideo();
+    if (!video) {
+      showToast('No video found');
+      return;
+    }
+    if (!allSentences.length) return;
+
+    let now = null;
+    allSentences.forEach((s) => {
+      if (s.start != null && s.start <= video.currentTime) now = s.start;
+    });
+    const targetIndex = now !== null
+      ? allSentences.findIndex((s) => s.start === now)
+      : allSentences.findIndex((s) => s.start != null);
+
+    if (targetIndex === -1) {
+      showToast('No timestamped transcript found');
+      return;
+    }
+
+    currentIndex = targetIndex;
+    highlightSentence(targetIndex, 'center', 'smooth');
+    updateFooterProgress();
+  }
+
   if (isYouTube) {
     syncVideoControls();
     videoSyncTimer = setInterval(syncVideoControls, 500);
@@ -985,8 +1029,9 @@
     return m ? Number(m[1]) * 3600 + Number(m[2]) * 60 + Number(m[3]) : null;
   }
 
-  // On YouTube nothing is read aloud: close the reader and play the video from
-  // the picked sentence (or the next stamped one, e.g. Play on the URL line).
+  // On YouTube nothing is read aloud: jump and play the video from
+  // the picked sentence (or the next stamped one, e.g. Play on the URL line)
+  // while keeping the reader modal open.
   function playVideoFrom(index) {
     const item = allSentences.slice(index).find((s) => s.start != null);
     const video = getVideo();
@@ -994,10 +1039,13 @@
       showToast('No video position found');
       return;
     }
+    currentIndex = item.index;
     saveProgress(item.index);
-    teardown();
+    highlightSentence(item.index);
+    updateFooterProgress();
     video.currentTime = item.start;
-    video.play().catch(() => {});
+    video.play().then(syncVideoControls).catch(() => {});
+    syncVideoControls();
   }
 
   function handleSentenceClick(index) {
@@ -1056,7 +1104,7 @@
               showToast('Paused');
             } else {
               speakSentence(sIdx);
-              showToast(`Speaking from sentence ${sIdx + 1}`);
+              if (!isYouTube) showToast(`Speaking from sentence ${sIdx + 1}`);
             }
           });
           headingEl.appendChild(span);
@@ -1085,7 +1133,7 @@
             showToast('Paused');
           } else {
             speakSentence(sIdx);
-            showToast(`Speaking from sentence ${sIdx + 1}`);
+            if (!isYouTube) showToast(`Speaking from sentence ${sIdx + 1}`);
           }
         });
         p.appendChild(span);
@@ -1094,6 +1142,7 @@
     });
 
     playBtn.disabled = allSentences.length === 0;
+    if (isYouTube) syncVideoControls();
 
     // Handle cue position or start text from context menu
     // Compare without timestamps/labels: a selection from the transcript panel
@@ -1128,8 +1177,7 @@
       });
       if (now !== null) {
         currentIndex = allSentences.findIndex((s) => s.start === now);
-        highlightSentence(currentIndex);
-        allSentences[currentIndex].el.scrollIntoView({ block: 'center' });
+        highlightSentence(currentIndex, 'center', 'auto');
         updateFooterProgress();
         return;
       }

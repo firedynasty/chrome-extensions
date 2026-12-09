@@ -235,7 +235,24 @@
 
   // ---------- Position Memory (localStorage per URL) ----------
 
-  const STORAGE_KEY = 'page_reader_pos_' + location.origin + location.pathname;
+  // YouTube watch pages share one pathname, so the video id is part of the key.
+  const isYouTube = /(^|\.)youtube\.com$/.test(location.hostname);
+  const videoId = isYouTube && new URLSearchParams(location.search).get('v');
+  const STORAGE_KEY = 'page_reader_pos_' + location.origin + location.pathname + (videoId ? '?v=' + videoId : '');
+
+  function getVideo() {
+    return document.querySelector('video.html5-main-video') || document.querySelector('video');
+  }
+
+  function fmtTime(sec) {
+    if (!isFinite(sec) || sec < 0) return '--:--';
+    const h = Math.floor(sec / 3600);
+    const m = Math.floor((sec % 3600) / 60);
+    const s = Math.floor(sec % 60);
+    const mm = String(m).padStart(h ? 2 : 1, '0');
+    const ss = String(s).padStart(2, '0');
+    return h ? `${h}:${mm}:${ss}` : `${mm}:${ss}`;
+  }
 
   function saveProgress(index) {
     try {
@@ -344,6 +361,7 @@
       overflow: hidden;
       text-overflow: ellipsis;
       flex: 1;
+      min-width: 0;
       font-family: var(--font-ui);
     }
 
@@ -541,6 +559,33 @@
       flex-shrink: 0;
     }
 
+    .video-time {
+      font-size: 12px;
+      font-weight: 600;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-variant-numeric: tabular-nums;
+      color: var(--ink);
+      background: var(--desk);
+      border: 1px solid var(--rule);
+      border-radius: 6px;
+      padding: 4px 8px;
+      white-space: nowrap;
+      user-select: none;
+    }
+
+    .video-play-btn {
+      font-size: 12px;
+      font-weight: 600;
+      padding: 4px 9px;
+      border-radius: 6px;
+      margin-right: 4px;
+    }
+
+    .video-play-btn.playing {
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+
     .font-btn {
       font-size: 12px;
       font-weight: 600;
@@ -597,6 +642,37 @@
 
   const headerActions = document.createElement('div');
   headerActions.className = 'header-actions';
+
+  let videoTimeEl = null;
+  let videoPlayBtn = null;
+  if (isYouTube) {
+    videoTimeEl = document.createElement('span');
+    videoTimeEl.className = 'video-time';
+    videoTimeEl.textContent = '--:--';
+    videoTimeEl.title = 'Video playback time';
+
+    videoPlayBtn = document.createElement('button');
+    videoPlayBtn.className = 'btn video-play-btn';
+    videoPlayBtn.setAttribute('aria-label', 'Play video');
+    videoPlayBtn.title = 'Play or pause video without closing reader';
+    videoPlayBtn.textContent = String.fromCharCode(0x25B6) + ' Play';
+    videoPlayBtn.addEventListener('mousedown', (e) => e.preventDefault());
+    videoPlayBtn.addEventListener('click', () => {
+      const v = getVideo();
+      if (!v) {
+        showToast('No video found');
+        return;
+      }
+      if (v.paused || v.ended) {
+        v.play().then(syncVideoControls).catch(() => {});
+      } else {
+        v.pause();
+        syncVideoControls();
+      }
+    });
+
+    headerActions.append(videoTimeEl, videoPlayBtn);
+  }
 
   const fontDecBtn = document.createElement('button');
   fontDecBtn.className = 'btn ghost font-btn';
@@ -785,6 +861,11 @@
       return;
     }
 
+    if (isYouTube) {
+      playVideoFrom(index);
+      return;
+    }
+
     currentIndex = index;
     saveProgress(index);
     highlightSentence(index);
@@ -844,6 +925,79 @@
       }
       speakSentence(currentIndex);
     }
+  }
+
+  // ---------- YouTube: jump the video to the picked sentence ----------
+
+  let boundVideo = null;
+  let videoSyncTimer = null;
+
+  function unbindVideoEvents() {
+    if (!boundVideo) return;
+    ['play', 'pause', 'ended', 'timeupdate', 'seeked'].forEach((ev) => {
+      boundVideo.removeEventListener(ev, syncVideoControls);
+    });
+    boundVideo = null;
+  }
+
+  function syncVideoControls() {
+    if (!isYouTube || !videoTimeEl || !videoPlayBtn) return;
+    const v = getVideo();
+    if (v !== boundVideo) {
+      unbindVideoEvents();
+      if (v) {
+        boundVideo = v;
+        ['play', 'pause', 'ended', 'timeupdate', 'seeked'].forEach((ev) => {
+          boundVideo.addEventListener(ev, syncVideoControls);
+        });
+      }
+    }
+    if (!v) {
+      videoTimeEl.textContent = '--:--';
+      videoTimeEl.title = 'No video found';
+      videoPlayBtn.textContent = String.fromCharCode(0x25B6) + ' Play';
+      videoPlayBtn.classList.remove('playing');
+      videoPlayBtn.disabled = true;
+      return;
+    }
+    videoPlayBtn.disabled = false;
+    videoTimeEl.textContent = fmtTime(v.currentTime);
+    videoTimeEl.title = isFinite(v.duration)
+      ? `${fmtTime(v.currentTime)} / ${fmtTime(v.duration)}`
+      : 'Video playback time';
+    const playing = !v.paused && !v.ended;
+    videoPlayBtn.textContent = playing ? String.fromCharCode(0x23F8) + ' Pause' : String.fromCharCode(0x25B6) + ' Play';
+    videoPlayBtn.setAttribute('aria-label', playing ? 'Pause video' : 'Play video');
+    videoPlayBtn.title = playing
+      ? 'Pause video without closing reader'
+      : 'Play video without closing reader';
+    videoPlayBtn.classList.toggle('playing', playing);
+  }
+
+  if (isYouTube) {
+    syncVideoControls();
+    videoSyncTimer = setInterval(syncVideoControls, 500);
+  }
+
+  // Seconds from a leading [H:MM:SS] stamp (as written by youtube()), else null.
+  function blockStart(block) {
+    const m = block.match(/^\[(\d+):(\d{2}):(\d{2})\]/);
+    return m ? Number(m[1]) * 3600 + Number(m[2]) * 60 + Number(m[3]) : null;
+  }
+
+  // On YouTube nothing is read aloud: close the reader and play the video from
+  // the picked sentence (or the next stamped one, e.g. Play on the URL line).
+  function playVideoFrom(index) {
+    const item = allSentences.slice(index).find((s) => s.start != null);
+    const video = getVideo();
+    if (!item || !video) {
+      showToast('No video position found');
+      return;
+    }
+    saveProgress(item.index);
+    teardown();
+    video.currentTime = item.start;
+    video.play().catch(() => {});
   }
 
   function handleSentenceClick(index) {
@@ -912,6 +1066,7 @@
       }
 
       // Normal paragraph or list item
+      const start = blockStart(block); // shared by every sentence in the block
       const p = document.createElement('p');
       p.className = 'paragraph';
       const cleanBlock = block.replace(/^[-*]\s+/, '');
@@ -921,7 +1076,7 @@
         span.className = 'sentence';
         span.textContent = sText + ' ';
         const sIdx = sentenceCounter++;
-        allSentences.push({ text: sText, el: span, index: sIdx });
+        allSentences.push({ text: sText, el: span, index: sIdx, start });
         span.addEventListener('click', () => handleSentenceClick(sIdx));
         span.addEventListener('contextmenu', (e) => {
           e.preventDefault();
@@ -941,14 +1096,41 @@
     playBtn.disabled = allSentences.length === 0;
 
     // Handle cue position or start text from context menu
-    const targetText = (window.__pageReaderStartText || '').toLowerCase().trim();
+    // Compare without timestamps/labels: a selection from the transcript panel
+    // carries its own "4:29" stamps and line breaks.
+    const plain = (t) => t.toLowerCase()
+      .replace(/\[[^\]]*\]/g, ' ')
+      .replace(/^\s*(\d+:)?\d{1,2}:\d{2}\s*$/gm, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    const targetText = plain(window.__pageReaderStartText || '');
     let cueIndex = 0;
 
     if (targetText && allSentences.length > 0) {
-      const matchIdx = allSentences.findIndex((s) => s.text.toLowerCase().includes(targetText) || targetText.includes(s.text.toLowerCase()));
+      const texts = allSentences.map((s) => plain(s.text));
+      // Prefer a sentence holding the whole selection; else the first one the selection covers.
+      let matchIdx = texts.findIndex((t) => t.includes(targetText));
+      if (matchIdx === -1) matchIdx = texts.findIndex((t) => t && targetText.startsWith(t));
+      if (matchIdx === -1) matchIdx = texts.findIndex((t) => t.length > 12 && targetText.includes(t));
       if (matchIdx !== -1) {
         cueIndex = matchIdx;
         speakSentence(cueIndex);
+        return;
+      }
+    }
+
+    // On YouTube, open at the line the video is on now, ahead of the saved position.
+    const video = isYouTube && getVideo();
+    if (video) {
+      let now = null; // latest stamp at or before the video's time
+      allSentences.forEach((s) => {
+        if (s.start != null && s.start <= video.currentTime) now = s.start;
+      });
+      if (now !== null) {
+        currentIndex = allSentences.findIndex((s) => s.start === now);
+        highlightSentence(currentIndex);
+        allSentences[currentIndex].el.scrollIntoView({ block: 'center' });
+        updateFooterProgress();
         return;
       }
     }
@@ -967,6 +1149,11 @@
   function teardown() {
     cancelled = true;
     stopSpeech();
+    if (videoSyncTimer) {
+      clearInterval(videoSyncTimer);
+      videoSyncTimer = null;
+    }
+    unbindVideoEvents();
     document.removeEventListener('keydown', onKeyDown, true);
     if (toastTimer) clearTimeout(toastTimer);
     host.remove();

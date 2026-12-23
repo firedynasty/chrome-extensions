@@ -1,6 +1,6 @@
 # Page Scraper
 
-Scrape the current page to text with one keystroke. A panel opens with the result (auto-copied to the clipboard when the page allows it) and a Copy button.
+Scrape the current page to text with one keystroke. A panel opens with the result (auto-copied to the clipboard when the page allows it) and a Copy button. On X threads there is also a Print button.
 
 Adapted from two bookmarklets: the X/Twitter thread scraper and the article-with-headers copier.
 
@@ -15,6 +15,16 @@ Adapted from two bookmarklets: the X/Twitter thread scraper and the article-with
 - Press **Alt+Shift+S** (Option+Shift+S on Mac) or click the toolbar icon
 - Press it again, **Esc**, or **Close** to dismiss the panel
 - Change the shortcut at `chrome://extensions/shortcuts`
+
+## Printing an X thread
+
+**Print** (shown after `x()` finishes) opens the thread in a new window with the print dialog: US Letter, choose **Save as PDF** to keep a file.
+
+- Includes the main tweet and the author's own unbroken run of replies, with images. Comments, including the author's answers to them, and ads are left out
+- Videos appear as a still frame with the tweet's link; quoted tweets are noted with a link, not reproduced
+- "Show more" is clicked for you. A tweet whose full text or images could not be captured is marked
+- Tweets and images are kept on one page where they fit; a tweet taller than a page has to split
+- Keep the X tab in front while it scrolls
 
 ## Choosing a helper per URL (`distinguish.txt`)
 
@@ -33,7 +43,7 @@ Adapted from two bookmarklets: the X/Twitter thread scraper and the article-with
 
 | Helper | Output |
 |--------|--------|
-| `x()` | Scrolls ~5 screens, collects tweets, labels MAIN TWEET / THREAD REPLY / COMMENT with author, time, engagement |
+| `x()` | Scrolls to the end of the author's thread (at least 5 steps, at most 150), expands "Show more", labels MAIN TWEET / THREAD REPLY / COMMENT with author, time, engagement |
 | `wsj()` | Title + URL, then `h2`-`h4` as markdown headings, paragraphs, list items. Needs `p[data-type="paragraph"]` |
 | `youtube()` | Transcript panel (open it first) as `[H:MM:SS]` + text blocks under the video URL |
 | `devto()` | Markdown with frontmatter (title, author, date, tags, canonical) from the dev.to API |

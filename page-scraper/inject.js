@@ -3,7 +3,7 @@
 
   // Version-stamped singleton: triggering again while the panel is open closes it;
   // a stale copy from an older version is torn down and replaced.
-  const VERSION = 1;
+  const VERSION = 2;
   const OVERLAY_ID = '__scr-overlay';
 
   const prev = window.__scr;
@@ -16,66 +16,179 @@
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   let cancelled = false;
 
-  // ---------- Adapters: each returns { title, body, summary } ----------
+  // ---------- Adapters: each returns { body, summary }, x() also returns print data ----------
 
-  // x(): X / Twitter: scroll a few screens, collect tweets, label main / thread reply / comment.
+  // x(): X / Twitter: expand and collect tweets while scrolling to the end of the author's thread,
+  // label main / thread reply / comment. Also returns `print` data for the Print button.
   async function x() {
-    const MAX_SCROLLS = 5;
-    const seen = {};
-    const tweets = [];
+    const MIN_SCROLLS = 5;   // keep going at least this far, so some comments are collected
+    const MAX_SCROLLS = 150; // safety cap
+    const tweets = [];       // page order; X drops off-screen tweets, so records accumulate here
+    const byId = new Map();
+    const startUrl = location.href;
+    const focalId = (location.pathname.match(/\/status\/(\d+)/) || [])[1];
 
-    function collect() {
-      document.querySelectorAll('article[data-testid="tweet"]').forEach((article) => {
+    // Elements inside a quoted tweet (a div[role="link"] card) belong to someone else.
+    const own = (article, sel) => Array.from(article.querySelectorAll(sel)).filter((e) => !e.closest('div[role="link"]'));
+
+    // Tweet text as segments: plain strings, plus { text, href } for links. Emoji are <img alt>.
+    function segments(el) {
+      const out = [];
+      (function walk(n) {
+        if (n.nodeType === 3) out.push(n.nodeValue);
+        else if (n.nodeName === 'IMG') out.push(n.alt || '');
+        else if (n.nodeName === 'A') out.push({ text: n.textContent, href: n.href });
+        else n.childNodes.forEach(walk);
+      })(el);
+      return out;
+    }
+    const plain = (segs) => segs.map((g) => (typeof g === 'string' ? g : g.text)).join('').trim();
+
+    function addMedia(rec, src) {
+      let u;
+      try { u = new URL(src); } catch (e) { return; }
+      if (u.host !== 'pbs.twimg.com') return;
+      const video = /video_thumb/.test(u.pathname);
+      if (!video && u.pathname.indexOf('/media/') !== 0) return;
+      if (u.searchParams.has('name')) u.searchParams.set('name', 'large');
+      if (!rec.media.some((m) => m.key === u.pathname)) rec.media.push({ key: u.pathname, src: u.href, video });
+    }
+
+    // Merge what is currently rendered for one tweet into its record.
+    function read(article, rec) {
+      const textElem = own(article, '[data-testid="tweetText"]')[0];
+      if (textElem) {
+        const segs = segments(textElem);
+        const text = plain(segs);
+        if (text.length >= rec.text.length) { rec.text = text; rec.segments = segs; }
+      }
+      rec.truncated = own(article, '[data-testid="tweet-text-show-more-link"]').length > 0;
+      own(article, '[data-testid="tweetPhoto"] img').forEach((i) => addMedia(rec, i.src));
+      own(article, 'video').forEach((v) => addMedia(rec, v.poster));
+      const photos = own(article, '[data-testid="tweetPhoto"]')
+        .filter((p) => !p.parentElement.closest('[data-testid="tweetPhoto"]')).length;
+      rec.expected = Math.max(rec.expected, photos);
+      const card = own(article, '[data-testid="card.wrapper"] a[href]')[0];
+      if (card) rec.card = card.href;
+      if (article.querySelector('div[role="link"] [data-testid="User-Name"]')) rec.quotes = true;
+
+      const g = article.querySelector('[role="group"]');
+      if (g) rec.engagement = g.getAttribute('aria-label') || rec.engagement;
+    }
+
+    // "Show more" is a button that expands in place. (If X renders it as a link it would
+    // navigate away, so leave it and let the tweet be marked as cut off.)
+    async function expand(article) {
+      const btn = own(article, 'button[data-testid="tweet-text-show-more-link"]')[0];
+      if (!btn) return;
+      btn.click();
+      for (let i = 0; i < 20 && btn.isConnected; i++) await sleep(100);
+    }
+
+    async function collect() {
+      let added = 0, after = -1;
+      for (const article of Array.from(document.querySelectorAll('article[data-testid="tweet"]'))) {
+        if (cancelled) break;
         const timeElem = article.querySelector('time');
-        const a = timeElem && timeElem.closest('a');
+        if (!timeElem) continue; // ads have no timestamp
+        await expand(article);
+        if (!article.isConnected) continue;
+        const a = timeElem.closest('a');
         const link = a ? a.href : '';
-        const textElem = article.querySelector('[data-testid="tweetText"]');
-        const text = textElem ? textElem.textContent.trim() : '';
-        if (!text) return;
-        const id = link || text.slice(0, 80);
-        if (seen[id]) return;
-        seen[id] = 1;
-
-        let author = '', handle = '';
-        const u = article.querySelector('[data-testid="User-Name"]');
-        if (u) {
-          u.querySelectorAll('span').forEach((s) => {
-            const t = s.textContent.trim();
-            if (!t) return;
-            if (t.charAt(0) === '@') { if (!handle) handle = t; }
-            else if (!author) author = t;
-          });
+        const id = (link.match(/\/status\/(\d+)/) || [])[1] || link || article.textContent.slice(0, 80);
+        let rec = byId.get(id);
+        if (!rec) {
+          let author = '', handle = '';
+          const u = article.querySelector('[data-testid="User-Name"]');
+          if (u) {
+            u.querySelectorAll('span').forEach((s) => {
+              const t = s.textContent.trim();
+              if (!t) return;
+              if (t.charAt(0) === '@') { if (!handle) handle = t; }
+              else if (!author) author = t;
+            });
+          }
+          rec = {
+            id, link, author, handle, text: '', segments: [], media: [], expected: 0, engagement: '',
+            timestamp: timeElem.getAttribute('datetime') || timeElem.textContent.trim(),
+          };
+          byId.set(id, rec);
+          tweets.splice(after < 0 ? tweets.length : after + 1, 0, rec);
+          added++;
         }
-        const timestamp = timeElem ? (timeElem.getAttribute('datetime') || timeElem.textContent.trim()) : '';
-        const g = article.querySelector('[role="group"]');
-        const engagement = g ? (g.getAttribute('aria-label') || '') : '';
-        tweets.push({ author, handle, text, timestamp, engagement });
-      });
+        read(article, rec);
+        after = tweets.indexOf(rec);
+      }
+      return added;
+    }
+
+    // The thread is the unbroken run of the author's tweets around the tweet in the URL.
+    // The author's later answers to commenters are not part of it.
+    function findThread() {
+      if (!tweets.length) return { list: [], ended: false };
+      let at = tweets.findIndex((t) => t.id === focalId);
+      if (at < 0) at = 0;
+      const h = tweets[at].handle.toLowerCase();
+      const same = (t) => t.handle.toLowerCase() === h;
+      let from = at, to = at + 1;
+      while (from > 0 && same(tweets[from - 1])) from--;
+      while (to < tweets.length && same(tweets[to])) to++;
+      return { list: tweets.slice(from, to), ended: to < tweets.length };
     }
 
     window.scrollTo(0, 0);
     await sleep(800);
-    collect();
+    await collect();
+    let idle = 0, complete = false;
     for (let s = 0; s < MAX_SCROLLS && !cancelled; s++) {
-      window.scrollBy(0, Math.round(window.innerHeight * 0.9));
+      if (s >= MIN_SCROLLS && findThread().ended) { complete = true; break; }
+      const before = window.scrollY;
+      window.scrollBy(0, Math.round(window.innerHeight * 0.75));
       await sleep(900);
-      collect();
+      const added = await collect();
+      idle = !added && Math.abs(window.scrollY - before) < 5 ? idle + 1 : 0;
+      if (idle >= 4) { // bottom of the page, after giving lazy loading time
+        const failed = Array.from(document.querySelectorAll('[data-testid="cellInnerDiv"] button'))
+          .some((b) => b.textContent.trim() === 'Retry');
+        complete = !failed;
+        break;
+      }
     }
-    if (!tweets.length) throw new Error('No tweets found. Try again on a tweet page.');
+    const thread = findThread();
+    complete = complete || thread.ended;
 
-    const mainHandle = tweets[0].handle.toLowerCase();
+    const kept = tweets.filter((t) => t.text || t.media.length);
+    if (!kept.length) throw new Error('No tweets found. Try again on a tweet page.');
+    const inThread = new Set(thread.list);
+    const main = thread.list[0];
+
     let replyN = 0, commentN = 0;
-    let out = 'TWITTER THREAD SCRAPE\nURL: ' + location.href + '\nScraped: ' + new Date().toISOString() + '\n' + '='.repeat(70) + '\n\n';
-    tweets.forEach((tw, idx) => {
-      if (idx === 0) out += 'MAIN TWEET\n';
-      else if (tw.handle.toLowerCase() === mainHandle) { replyN++; out += '\nTHREAD REPLY #' + replyN + '\n'; }
-      else { commentN++; out += '\nCOMMENT #' + commentN + ' (other user)\n'; }
+    let out = 'TWITTER THREAD SCRAPE\nURL: ' + startUrl + '\nScraped: ' + new Date().toISOString() + '\n' + '='.repeat(70) + '\n\n';
+    kept.forEach((tw) => {
+      if (tw === main) out += 'MAIN TWEET\n';
+      else if (inThread.has(tw)) { replyN++; out += '\nTHREAD REPLY #' + replyN + '\n'; }
+      else { commentN++; out += '\nCOMMENT #' + commentN + (tw.handle === main.handle ? ' (author)\n' : ' (other user)\n'); }
       out += 'Author: ' + tw.author + ' ' + tw.handle + '\nTime: ' + tw.timestamp + '\n';
       if (tw.engagement) out += 'Engagement: ' + tw.engagement + '\n';
-      out += '\n' + tw.text + '\n' + '-'.repeat(70) + '\n';
+      out += '\n' + (tw.text || '(no text)') + '\n';
+      if (tw.truncated) out += '[CUT OFF: full text not captured, see ' + tw.link + ']\n';
+      out += '-'.repeat(70) + '\n';
     });
     out += '\nTotal: 1 main tweet + ' + replyN + ' thread replies + ' + commentN + ' comments\n';
-    return { body: out, summary: tweets.length + ' tweets (1 main + ' + replyN + ' thread replies + ' + commentN + ' comments)' };
+
+    const warnings = [];
+    if (!complete) warnings.push('The end of the thread was not reached; later replies may be missing.');
+    const cut = thread.list.filter((t) => t.truncated).length;
+    if (cut) warnings.push(cut + ' thread tweet(s) are cut off.');
+    const lost = thread.list.filter((t) => t.media.length < t.expected).length;
+    if (lost) warnings.push(lost + ' thread tweet(s) are missing images.');
+
+    return {
+      body: out,
+      summary: kept.length + ' tweets (1 main + ' + replyN + ' thread replies + ' + commentN + ' comments)'
+        + (warnings.length ? '. WARNING: ' + warnings.join(' ') : ''),
+      print: { tweets: thread.list.filter((t) => t.text || t.media.length), warnings, url: main.link || startUrl },
+    };
   }
 
   // Shared by wsj() and article(): title + URL, then blocks in `container` as markdown.
@@ -205,6 +318,76 @@
     return res;
   }
 
+  // ---------- Print view (x() only) ----------
+
+  const PRINT_CSS = [
+    '@page { size: letter; margin: 0.6in; }',
+    'body { margin: 0 auto; max-width: 7.3in; font: 11.5pt/1.45 -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; color: #111; background: #fff; }',
+    'h1 { font-size: 15pt; margin: 0 0 2pt; }',
+    '.meta, .note, figcaption { font-size: 9pt; color: #555; overflow-wrap: anywhere; }',
+    'section { break-inside: avoid; border-top: 1px solid #ccc; padding: 10pt 0; }',
+    '.text { white-space: pre-wrap; overflow-wrap: anywhere; margin-top: 4pt; }',
+    'figure { break-inside: avoid; margin: 8pt 0 0; }',
+    'img { display: block; max-width: 100%; max-height: 6.5in; border: 1px solid #ddd; }',
+    '.warn { font-weight: bold; color: #a00; }',
+    'a { color: #0b62a8; text-decoration: none; }',
+  ].join('\n');
+
+  // Opens the thread as a plain page and shows the print dialog once its images have loaded.
+  // Must be called from a click so the new window is not blocked.
+  function printThread(data) {
+    const w = window.open('', '_blank');
+    if (!w) { status.textContent = 'Chrome blocked the print window. Allow pop-ups for this site and try again.'; return; }
+    const doc = w.document;
+    const el = (parent, tag, text, cls) => {
+      const e = doc.createElement(tag);
+      if (text) e.textContent = text;
+      if (cls) e.className = cls;
+      parent.appendChild(e);
+      return e;
+    };
+    const linkTo = (parent, href, text) => { el(parent, 'a', text || href).href = href; };
+    const when = (ts) => { const d = new Date(ts); return isNaN(d) ? ts : d.toLocaleString(); };
+
+    const first = data.tweets[0];
+    doc.title = 'Thread by ' + first.handle + ' - ' + first.id;
+    el(doc.head, 'style', PRINT_CSS);
+    el(doc.body, 'h1', first.author + ' ' + first.handle);
+    linkTo(el(doc.body, 'div', '', 'meta'), data.url);
+    data.warnings.forEach((t) => el(doc.body, 'p', 'WARNING: ' + t, 'warn'));
+
+    const loading = [];
+    data.tweets.forEach((tw, i) => {
+      const sec = el(doc.body, 'section');
+      el(sec, 'div', (i + 1) + ' of ' + data.tweets.length + ' - ' + when(tw.timestamp), 'meta');
+      const text = el(sec, 'div', '', 'text');
+      tw.segments.forEach((g) => {
+        if (typeof g === 'string') text.appendChild(doc.createTextNode(g));
+        else linkTo(text, g.href, g.text);
+      });
+      if (tw.truncated) linkTo(el(sec, 'div', 'CUT OFF: full text not captured. ', 'warn'), tw.link);
+      tw.media.forEach((m) => {
+        const fig = el(sec, 'figure');
+        const img = el(fig, 'img');
+        loading.push(new Promise((done) => {
+          img.onload = done;
+          img.onerror = () => { el(fig, 'div', 'Image failed to load: ' + m.src, 'warn'); img.remove(); done(); };
+        }));
+        img.src = m.src;
+        if (m.video) linkTo(el(fig, 'figcaption', 'Video (still frame): '), tw.link);
+      });
+      if (tw.media.length < tw.expected) linkTo(el(sec, 'div', 'Some images were not captured. ', 'warn'), tw.link);
+      if (tw.card) linkTo(el(sec, 'div', 'Link: ', 'note'), tw.card);
+      if (tw.quotes) linkTo(el(sec, 'div', 'Quotes another tweet, see: ', 'note'), tw.link);
+    });
+
+    Promise.race([Promise.all(loading), sleep(15000)]).then(() => {
+      if (w.closed) return;
+      w.focus();
+      w.print();
+    });
+  }
+
   // ---------- Overlay ----------
 
   const overlay = document.createElement('div');
@@ -224,6 +407,9 @@
   const copyBtn = document.createElement('button');
   copyBtn.textContent = 'Copy to clipboard';
   copyBtn.style.cssText = btnCss + 'background:#1d9bf0;color:#fff;';
+  const printBtn = document.createElement('button');
+  printBtn.textContent = 'Print';
+  printBtn.style.cssText = btnCss + 'background:#0f1419;color:#fff;display:none;';
   const closeBtn = document.createElement('button');
   closeBtn.textContent = 'Close';
   closeBtn.style.cssText = btnCss + 'background:#eee;color:#333;';
@@ -250,7 +436,7 @@
   closeBtn.onclick = teardown;
   document.addEventListener('keydown', onKey, true);
 
-  row.append(copyBtn, closeBtn);
+  row.append(copyBtn, printBtn, closeBtn);
   box.append(status, ta, row);
   overlay.appendChild(box);
   (document.body || document.documentElement).appendChild(overlay);
@@ -264,6 +450,10 @@
       status.textContent = 'Scraped ' + res.summary;
       console.log(res.body);
       ta.readOnly = false;
+      if (res.print) {
+        printBtn.style.display = '';
+        printBtn.onclick = () => printThread(res.print);
+      }
       copy(); // best effort; the button covers the case where the page blocks it
     },
     (err) => {
